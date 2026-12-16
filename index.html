@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จองห้องประชุม</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+    background: #f4f6f9;
+    color: #1f2937;
+  }
+  .hidden { display: none !important; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+  }
+  input {
+    font: inherit;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    width: 100%;
+  }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-secondary { background: #e2e8f0; color: #1f2937; }
+  .btn-secondary:hover { background: #cbd5e1; }
+  .btn-danger { background: #dc2626; color: #fff; padding: 4px 10px; font-size: 0.85rem; }
+  .btn-danger:hover { background: #b91c1c; }
+
+  /* Login */
+  #login-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    padding: 28px 24px;
+    width: 100%;
+    max-width: 360px;
+  }
+  .card h1 { margin: 0 0 20px; font-size: 1.4rem; text-align: center; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; margin-bottom: 6px; font-size: 0.9rem; }
+  .actions { display: flex; gap: 10px; margin-top: 8px; }
+  .actions button { flex: 1; }
+  .msg { min-height: 1.4em; margin-top: 12px; font-size: 0.9rem; text-align: center; }
+  .msg.error { color: #dc2626; }
+  .msg.success { color: #16a34a; }
+
+  /* Booking */
+  header {
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header .user { font-weight: 600; }
+  header .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  header input[type="date"] { width: auto; }
+  main { padding: 16px; }
+  .table-wrap { overflow-x: auto; background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; }
+  th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: center; vertical-align: middle; }
+  th { background: #f1f5f9; font-weight: 600; position: sticky; top: 0; }
+  td.time { background: #f8fafc; font-weight: 600; white-space: nowrap; width: 110px; }
+  td.slot { height: 64px; }
+  td.free { color: #16a34a; cursor: pointer; }
+  td.free:hover { background: #ecfdf5; }
+  td.past { color: #9ca3af; background: #f9fafb; }
+  td.booked { background: #eff6ff; }
+  td.booked.mine { background: #fef9c3; }
+  .b-title { font-weight: 600; word-break: break-word; }
+  .b-user { font-size: 0.8rem; color: #64748b; margin: 2px 0 4px; }
+  .legend { margin-top: 12px; font-size: 0.85rem; color: #64748b; display: flex; gap: 16px; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid #e5e7eb; }
+  .legend .l-mine::before { background: #fef9c3; }
+  .legend .l-other::before { background: #eff6ff; }
+  .legend .l-past::before { background: #f9fafb; }
+</style>
+</head>
+<body>
+
+<!-- หน้า Login -->
+<section id="login-screen" class="hidden">
+  <form id="login-form" class="card" novalidate>
+    <h1>จองห้องประชุม</h1>
+    <div class="field">
+      <label for="username">ชื่อผู้ใช้</label>
+      <input id="username" type="text" autocomplete="username">
+    </div>
+    <div class="field">
+      <label for="password">รหัสผ่าน</label>
+      <input id="password" type="password" autocomplete="current-password">
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn-primary" id="btn-login">เข้าสู่ระบบ</button>
+      <button type="button" class="btn-secondary" id="btn-register">สมัครสมาชิก</button>
+    </div>
+    <div id="login-msg" class="msg"></div>
+  </form>
+</section>
+
+<!-- หน้าจอง -->
+<section id="booking-screen" class="hidden">
+  <header>
+    <div class="user">ผู้ใช้: <span id="current-user"></span></div>
+    <div class="controls">
+      <input type="date" id="date-picker" aria-label="เลือกวันที่">
+      <button class="btn-secondary" id="btn-logout">ออกจากระบบ</button>
+    </div>
+  </header>
+  <main>
+    <div class="table-wrap">
+      <table>
+        <thead id="table-head"></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span class="l-mine">การจองของฉัน</span>
+      <span class="l-other">การจองของผู้อื่น</span>
+      <span class="l-past">เลยเวลาแล้ว</span>
+    </div>
+  </main>
+</section>
+
+<script>
+  const ROOMS = [
+    { id: 1, name: "ห้องประชุม 1" },
+    { id: 2, name: "ห้องประชุม 2" },
+    { id: 3, name: "ห้องประชุม 3" },
+    { id: 4, name: "ห้องประชุม 4" }
+  ];
+  const START_HOUR = 8;
+  const END_HOUR = 17; // ช่องสุดท้าย 16:00–17:00
+
+  // ---------- storage ----------
+  function load(key, fallback) {
+    try {
+      const v = JSON.parse(localStorage.getItem(key));
+      return v === null ? fallback : v;
+    } catch (e) {
+      return fallback;
+    }
+  }
+  function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+  const getUsers = () => load("users", []);
+  const getBookings = () => load("bookings", []);
+  const getCurrentUser = () => load("currentUser", null);
+
+  // ---------- helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function genId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  // ช่องเวลาถือว่า "ย้อนหลัง" เมื่อเวลาเริ่มต้นของช่องผ่านไปแล้ว
+  function isPast(date, hour) {
+    const [y, m, d] = date.split("-").map(Number);
+    return new Date(y, m - 1, d, hour, 0, 0) <= new Date();
+  }
+
+  // ---------- screens ----------
+  function render() {
+    const user = getCurrentUser();
+    if (user) {
+      $("login-screen").classList.add("hidden");
+      $("booking-screen").classList.remove("hidden");
+      $("current-user").textContent = user;
+      renderTable();
+    } else {
+      $("booking-screen").classList.add("hidden");
+      $("login-screen").classList.remove("hidden");
+    }
+  }
+
+  function showMsg(text, type) {
+    const el = $("login-msg");
+    el.textContent = text;
+    el.className = "msg " + (type || "");
+  }
+
+  // ---------- auth ----------
+  function readCredentials() {
+    return { username: $("username").value.trim(), password: $("password").value };
+  }
+
+  $("login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const { username, password } = readCredentials();
+    if (!username || !password) {
+      showMsg("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน", "error");
+      return;
+    }
+    const found = getUsers().find((u) => u.username === username && u.password === password);
+    if (!found) {
+      showMsg("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", "error");
+      return;
+    }
+    save("currentUser", username);
+    $("password").value = "";
+    showMsg("");
+    render();
+  });
+
+  $("btn-register").addEventListener("click", () => {
+    const { username, password } = readCredentials();
+    if (!username || !password) {
+      showMsg("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน", "error");
+      return;
+    }
+    const users = getUsers();
+    if (users.some((u) => u.username === username)) {
+      showMsg("ชื่อผู้ใช้นี้ถูกใช้แล้ว", "error");
+      return;
+    }
+    users.push({ username, password });
+    save("users", users);
+    showMsg("สมัครสมาชิกสำเร็จ กด \"เข้าสู่ระบบ\" เพื่อใช้งาน", "success");
+  });
+
+  $("btn-logout").addEventListener("click", () => {
+    localStorage.removeItem("currentUser");
+    $("username").value = "";
+    $("password").value = "";
+    showMsg("");
+    render();
+  });
+
+  // ---------- booking table ----------
+  $("date-picker").addEventListener("change", renderTable);
+
+  function renderTable() {
+    const date = $("date-picker").value || todayStr();
+    const user = getCurrentUser();
+    const bookings = getBookings().filter((b) => b.date === date);
+
+    $("table-head").innerHTML =
+      "<tr><th>เวลา</th>" + ROOMS.map((r) => "<th>" + r.name + "</th>").join("") + "</tr>";
+
+    let rows = "";
+    for (let h = START_HOUR; h < END_HOUR; h++) {
+      rows += '<tr><td class="time">' + pad(h) + ":00–" + pad(h + 1) + ":00</td>";
+      for (const room of ROOMS) {
+        const b = bookings.find((x) => x.roomId === room.id && x.hour === h);
+        if (b) {
+          const mine = b.username === user;
+          rows +=
+            '<td class="slot booked' + (mine ? " mine" : "") + '">' +
+            '<div class="b-title">' + escapeHtml(b.title) + "</div>" +
+            '<div class="b-user">โดย ' + escapeHtml(b.username) + "</div>" +
+            (mine ? '<button class="btn-danger" data-cancel="' + escapeHtml(b.id) + '">ยกเลิก</button>' : "") +
+            "</td>";
+        } else if (isPast(date, h)) {
+          rows += '<td class="slot past">—</td>';
+        } else {
+          rows += '<td class="slot free" data-room="' + room.id + '" data-hour="' + h + '">ว่าง</td>';
+        }
+      }
+      rows += "</tr>";
+    }
+    $("table-body").innerHTML = rows;
+  }
+
+  $("table-body").addEventListener("click", (e) => {
+    const cancelBtn = e.target.closest("[data-cancel]");
+    if (cancelBtn) {
+      cancelBooking(cancelBtn.getAttribute("data-cancel"));
+      return;
+    }
+    const cell = e.target.closest("td.free");
+    if (cell) {
+      createBooking(Number(cell.dataset.room), Number(cell.dataset.hour));
+    }
+  });
+
+  function createBooking(roomId, hour) {
+    const date = $("date-picker").value || todayStr();
+    const user = getCurrentUser();
+    if (!user) { render(); return; }
+    if (isPast(date, hour)) {
+      alert("ไม่สามารถจองย้อนหลังได้");
+      renderTable();
+      return;
+    }
+    const input = prompt("หัวข้อการประชุม:");
+    if (input === null) return; // กดยกเลิก
+    const title = input.trim();
+    if (!title) {
+      alert("กรุณากรอกหัวข้อการประชุม");
+      return;
+    }
+    // อ่านข้อมูลล่าสุดอีกครั้ง กันจองซ้ำ (เช่น เปิดหลายแท็บ)
+    const bookings = getBookings();
+    if (bookings.some((b) => b.roomId === roomId && b.date === date && b.hour === hour)) {
+      alert("ช่องนี้ถูกจองแล้ว");
+      renderTable();
+      return;
+    }
+    bookings.push({ id: genId(), roomId, date, hour, title, username: user });
+    save("bookings", bookings);
+    renderTable();
+  }
+
+  function cancelBooking(id) {
+    const user = getCurrentUser();
+    const bookings = getBookings();
+    const b = bookings.find((x) => x.id === id);
+    if (!b) { renderTable(); return; }
+    if (b.username !== user) {
+      alert("ยกเลิกได้เฉพาะการจองของตัวเอง");
+      return;
+    }
+    if (!confirm("ยืนยันยกเลิกการจอง \"" + b.title + "\" ?")) return;
+    save("bookings", bookings.filter((x) => x.id !== id));
+    renderTable();
+  }
+
+  // ---------- init ----------
+  $("date-picker").value = todayStr();
+  // อัปเดตเมื่อข้อมูลเปลี่ยนจากแท็บอื่น
+  window.addEventListener("storage", render);
+  render();
+</script>
+</body>
+</html>
