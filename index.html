@@ -150,19 +150,25 @@
   const START_HOUR = 8;
   const END_HOUR = 17; // ช่องสุดท้าย 16:00–17:00
 
-  // ---------- storage ----------
-  function load(key, fallback) {
-    try {
-      const v = JSON.parse(localStorage.getItem(key));
-      return v === null ? fallback : v;
-    } catch (e) {
-      return fallback;
+  let currentUser = null;
+  let serverNow = null; // เวลาปัจจุบันของ server (เขตเวลาบริษัท) ใช้ตัดสินช่องที่เลยเวลาแล้ว
+
+  // ---------- API ----------
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      method: options.method || "GET",
+      headers: options.body ? { "Content-Type": "application/json" } : {},
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      credentials: "same-origin"
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (res.status === 401 && path !== "/api/login" && path !== "/api/me") {
+      currentUser = null;
+      showScreen();
     }
+    return { ok: res.ok, status: res.status, data };
   }
-  function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
-  const getUsers = () => load("users", []);
-  const getBookings = () => load("bookings", []);
-  const getCurrentUser = () => load("currentUser", null);
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
@@ -171,26 +177,21 @@
     const d = new Date();
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
-  function genId() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  }
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
-  // ช่องเวลาถือว่า "ย้อนหลัง" เมื่อเวลาเริ่มต้นของช่องผ่านไปแล้ว
+  // ช่องเวลาถือว่า "ย้อนหลัง" เมื่อเวลาเริ่มต้นของช่องผ่านไปแล้ว (เทียบกับเวลา server)
   function isPast(date, hour) {
-    const [y, m, d] = date.split("-").map(Number);
-    return new Date(y, m - 1, d, hour, 0, 0) <= new Date();
+    const now = serverNow || (todayStr() + "T" + pad(new Date().getHours()) + ":" + pad(new Date().getMinutes()) + ":00");
+    return date + "T" + pad(hour) + ":00:00" <= now;
   }
 
   // ---------- screens ----------
-  function render() {
-    const user = getCurrentUser();
-    if (user) {
+  function showScreen() {
+    if (currentUser) {
       $("login-screen").classList.add("hidden");
       $("booking-screen").classList.remove("hidden");
-      $("current-user").textContent = user;
-      renderTable();
+      $("current-user").textContent = currentUser;
     } else {
       $("booking-screen").classList.add("hidden");
       $("login-screen").classList.remove("hidden");
@@ -203,61 +204,82 @@
     el.className = "msg " + (type || "");
   }
 
+  function setBusy(busy) {
+    $("btn-login").disabled = busy;
+    $("btn-register").disabled = busy;
+  }
+
   // ---------- auth ----------
   function readCredentials() {
     return { username: $("username").value.trim(), password: $("password").value };
   }
 
-  $("login-form").addEventListener("submit", (e) => {
+  $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const { username, password } = readCredentials();
     if (!username || !password) {
       showMsg("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน", "error");
       return;
     }
-    const found = getUsers().find((u) => u.username === username && u.password === password);
-    if (!found) {
-      showMsg("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", "error");
+    setBusy(true);
+    const r = await api("/api/login", { method: "POST", body: { username, password } });
+    setBusy(false);
+    if (!r.ok) {
+      showMsg(r.data.error || "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", "error");
       return;
     }
-    save("currentUser", username);
+    currentUser = r.data.username;
     $("password").value = "";
     showMsg("");
-    render();
+    showScreen();
+    loadBookings();
   });
 
-  $("btn-register").addEventListener("click", () => {
+  $("btn-register").addEventListener("click", async () => {
     const { username, password } = readCredentials();
     if (!username || !password) {
       showMsg("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน", "error");
       return;
     }
-    const users = getUsers();
-    if (users.some((u) => u.username === username)) {
-      showMsg("ชื่อผู้ใช้นี้ถูกใช้แล้ว", "error");
+    setBusy(true);
+    const r = await api("/api/register", { method: "POST", body: { username, password } });
+    setBusy(false);
+    if (!r.ok) {
+      showMsg(r.data.error || "สมัครสมาชิกไม่สำเร็จ", "error");
       return;
     }
-    users.push({ username, password });
-    save("users", users);
     showMsg("สมัครสมาชิกสำเร็จ กด \"เข้าสู่ระบบ\" เพื่อใช้งาน", "success");
   });
 
-  $("btn-logout").addEventListener("click", () => {
-    localStorage.removeItem("currentUser");
+  $("btn-logout").addEventListener("click", async () => {
+    await api("/api/logout", { method: "POST" });
+    currentUser = null;
     $("username").value = "";
     $("password").value = "";
     showMsg("");
-    render();
+    showScreen();
   });
 
   // ---------- booking table ----------
-  $("date-picker").addEventListener("change", renderTable);
+  $("date-picker").addEventListener("change", loadBookings);
 
-  function renderTable() {
+  let loadSeq = 0;
+  async function loadBookings() {
     const date = $("date-picker").value || todayStr();
-    const user = getCurrentUser();
-    const bookings = getBookings().filter((b) => b.date === date);
+    const seq = ++loadSeq;
+    $("table-body").style.opacity = "0.5";
+    const r = await api("/api/bookings?date=" + encodeURIComponent(date));
+    if (seq !== loadSeq) return; // มีการเปลี่ยนวันที่ระหว่างโหลด
+    $("table-body").style.opacity = "";
+    if (!r.ok) {
+      if (r.status !== 401) alert(r.data.error || "โหลดข้อมูลไม่สำเร็จ");
+      return;
+    }
+    serverNow = r.data.serverNow;
+    renderTable(date, r.data.bookings);
+  }
 
+  function renderTable(date, bookings) {
     $("table-head").innerHTML =
       "<tr><th>เวลา</th>" + ROOMS.map((r) => "<th>" + r.name + "</th>").join("") + "</tr>";
 
@@ -267,12 +289,12 @@
       for (const room of ROOMS) {
         const b = bookings.find((x) => x.roomId === room.id && x.hour === h);
         if (b) {
-          const mine = b.username === user;
+          const mine = b.username === currentUser;
           rows +=
             '<td class="slot booked' + (mine ? " mine" : "") + '">' +
             '<div class="b-title">' + escapeHtml(b.title) + "</div>" +
             '<div class="b-user">โดย ' + escapeHtml(b.username) + "</div>" +
-            (mine ? '<button class="btn-danger" data-cancel="' + escapeHtml(b.id) + '">ยกเลิก</button>' : "") +
+            (mine ? '<button class="btn-danger" data-cancel="' + escapeHtml(b.id) + '" data-title="' + escapeHtml(b.title) + '">ยกเลิก</button>' : "") +
             "</td>";
         } else if (isPast(date, h)) {
           rows += '<td class="slot past">—</td>';
@@ -288,7 +310,7 @@
   $("table-body").addEventListener("click", (e) => {
     const cancelBtn = e.target.closest("[data-cancel]");
     if (cancelBtn) {
-      cancelBooking(cancelBtn.getAttribute("data-cancel"));
+      cancelBooking(cancelBtn.getAttribute("data-cancel"), cancelBtn.getAttribute("data-title"));
       return;
     }
     const cell = e.target.closest("td.free");
@@ -297,15 +319,8 @@
     }
   });
 
-  function createBooking(roomId, hour) {
+  async function createBooking(roomId, hour) {
     const date = $("date-picker").value || todayStr();
-    const user = getCurrentUser();
-    if (!user) { render(); return; }
-    if (isPast(date, hour)) {
-      alert("ไม่สามารถจองย้อนหลังได้");
-      renderTable();
-      return;
-    }
     const input = prompt("หัวข้อการประชุม:");
     if (input === null) return; // กดยกเลิก
     const title = input.trim();
@@ -313,37 +328,26 @@
       alert("กรุณากรอกหัวข้อการประชุม");
       return;
     }
-    // อ่านข้อมูลล่าสุดอีกครั้ง กันจองซ้ำ (เช่น เปิดหลายแท็บ)
-    const bookings = getBookings();
-    if (bookings.some((b) => b.roomId === roomId && b.date === date && b.hour === hour)) {
-      alert("ช่องนี้ถูกจองแล้ว");
-      renderTable();
-      return;
-    }
-    bookings.push({ id: genId(), roomId, date, hour, title, username: user });
-    save("bookings", bookings);
-    renderTable();
+    const r = await api("/api/bookings", { method: "POST", body: { roomId, date, hour, title } });
+    if (!r.ok && r.status !== 401) alert(r.data.error || "จองไม่สำเร็จ");
+    loadBookings();
   }
 
-  function cancelBooking(id) {
-    const user = getCurrentUser();
-    const bookings = getBookings();
-    const b = bookings.find((x) => x.id === id);
-    if (!b) { renderTable(); return; }
-    if (b.username !== user) {
-      alert("ยกเลิกได้เฉพาะการจองของตัวเอง");
-      return;
-    }
-    if (!confirm("ยืนยันยกเลิกการจอง \"" + b.title + "\" ?")) return;
-    save("bookings", bookings.filter((x) => x.id !== id));
-    renderTable();
+  async function cancelBooking(id, title) {
+    if (!confirm("ยืนยันยกเลิกการจอง \"" + title + "\" ?")) return;
+    const r = await api("/api/bookings?id=" + encodeURIComponent(id), { method: "DELETE" });
+    if (!r.ok && r.status !== 401) alert(r.data.error || "ยกเลิกไม่สำเร็จ");
+    loadBookings();
   }
 
-  // ---------- init ----------
+  // ---------- init: ตรวจ session จาก cookie (รีเฟรชแล้วยัง login อยู่) ----------
   $("date-picker").value = todayStr();
-  // อัปเดตเมื่อข้อมูลเปลี่ยนจากแท็บอื่น
-  window.addEventListener("storage", render);
-  render();
+  (async () => {
+    const r = await api("/api/me");
+    currentUser = r.ok ? r.data.username : null;
+    showScreen();
+    if (currentUser) loadBookings();
+  })();
 </script>
 </body>
 </html>

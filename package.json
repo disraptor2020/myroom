@@ -1,0 +1,12 @@
+{
+  "name": "myroom",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "เว็บจองห้องประชุม: static frontend + Vercel serverless API + Neon Postgres",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0",
+    "pg": "^8.13.0"
+  }
+}
